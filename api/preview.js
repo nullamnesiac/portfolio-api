@@ -4,10 +4,12 @@
 //   GET /api/preview?title=Haunted&artist=Laufey&explicit=1
 //
 // Spotify stopped giving preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and
-// Deezer's search API second (boo spotify), and only accepts a result whose artist and title match.
-// "explicit=1" (Spotify's explicit flag) makes it prefer the explicit version of the song, so the clip matches the E badge.
+// Deezer's search API second (both free and key-less), and only accepts a result whose artist and title match.
+// It always prefers the explicit version of a song when one exists (the page warns before playing it). If the song is
+// explicit on Spotify ("explicit=1") but only a clean clip exists anywhere, it still returns that clip with
+// cleanOnly: true so the page can say so.
 //
-// Returns { available: true, url, explicit, source } or { available: false }.
+// Returns { available: true, url, explicit, cleanOnly, source } or { available: false }.
 
 const norm = (s) =>
   String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -16,8 +18,9 @@ const norm = (s) =>
 const cleanTitle = (t) =>
   String(t || '').replace(/\s*[(\[].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim();
 
-// Spotify joins artists with ", ", so the first one is the main artist
-const firstArtist = (a) => String(a || '').split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b/i)[0].trim();
+// Spotify joins artists with ", ". Any one of them appearing in the result's artist is a match.
+const artistList = (a) => String(a || '').split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b/i).map((x) => x.trim()).filter(Boolean);
+const firstArtist = (a) => artistList(a)[0] || '';
 
 // Only pass on clip addresses that really are on Apple's or Deezer's audio servers
 function safeAudio(u) {
@@ -36,47 +39,75 @@ function safeAudio(u) {
 function matches(resultTitle, resultArtist, title, artist) {
   const wantTitle = norm(cleanTitle(title));
   const gotTitle = norm(cleanTitle(resultTitle));
-  const wantArtist = norm(firstArtist(artist));
   const gotArtist = norm(resultArtist);
-  if (!wantTitle || !gotTitle || !wantArtist) return false;
-  const titleOk = gotTitle === wantTitle;
-  const artistOk = gotArtist.includes(wantArtist) || wantArtist.includes(gotArtist);
+  if (!wantTitle || !gotTitle || !gotArtist) return false;
+  // same title, or the same title plus extra words like "radio edit" or "feat. X" that weren't in brackets
+  const titleOk =
+    gotTitle === wantTitle ||
+    (Math.min(gotTitle.length, wantTitle.length) >= 4 &&
+      (gotTitle.startsWith(`${wantTitle} `) || wantTitle.startsWith(`${gotTitle} `)));
+  const artistOk = artistList(artist).some((a) => {
+    const want = norm(a);
+    return want && (gotArtist.includes(want) || want.includes(gotArtist));
+  });
   return titleOk && artistOk;
 }
 
-// Prefer the version whose explicit flag agrees with the one I asked for
-function best(candidates, wantExplicit) {
-  const same = candidates.find((c) => c.explicit === wantExplicit);
-  return same || candidates[0] || null;
-}
+// The explicit version wins whenever there is one
+const best = (candidates) => candidates.find((c) => c.explicit) || candidates[0] || null;
 
-async function fromItunes(title, artist, wantExplicit) {
-  const params = new URLSearchParams({
-    term: `${cleanTitle(title)} ${firstArtist(artist)}`,
-    entity: 'song',
-    media: 'music',
-    limit: '15',
-  });
+// Each lookup tries a few searches, from exact to broad, and stops at the first one that has a matching song.
+// The last, broadest search lists the artist's own songs and picks the title out of them, which finds songs that
+// the fuzzy title search buries (very short or very common titles).
+async function itunesSearch(term, limit) {
+  const params = new URLSearchParams({ term, entity: 'song', media: 'music', limit: String(limit) });
   const r = await fetch(`https://itunes.apple.com/search?${params}`);
-  if (!r.ok) return null;
+  if (!r.ok) return [];
   const data = await r.json();
-  const list = (data.results || [])
-    .filter((x) => x && x.previewUrl && matches(x.trackName, x.artistName, title, artist))
-    .map((x) => ({ url: safeAudio(x.previewUrl), explicit: x.trackExplicitness === 'explicit', source: 'Apple Music' }))
-    .filter((x) => x.url);
-  return best(list, wantExplicit);
+  return data.results || [];
 }
 
-async function fromDeezer(title, artist, wantExplicit) {
-  const q = `artist:"${firstArtist(artist)}" track:"${cleanTitle(title)}"`;
-  const r = await fetch(`https://api.deezer.com/search?${new URLSearchParams({ q, limit: '15' })}`);
-  if (!r.ok) return null;
+async function fromItunes(title, artist, dbg) {
+  const searches = [
+    [`${cleanTitle(title)} ${firstArtist(artist)}`, 15],
+    [`${title} ${firstArtist(artist)}`, 15],
+    [firstArtist(artist), 50],
+  ];
+  for (const [term, limit] of searches) {
+    const found = await itunesSearch(term, limit);
+    const list = found
+      .filter((x) => x && x.previewUrl && matches(x.trackName, x.artistName, title, artist))
+      .map((x) => ({ url: safeAudio(x.previewUrl), explicit: x.trackExplicitness === 'explicit', source: 'Apple Music' }))
+      .filter((x) => x.url);
+    if (dbg) dbg.push({ source: 'Apple Music', search: term, results: found.length, matched: list.length, sample: found.slice(0, 5).map((x) => `${x.trackName} | ${x.artistName}`) });
+    if (list.length) return list;
+  }
+  return [];
+}
+
+async function deezerSearch(q, limit) {
+  const r = await fetch(`https://api.deezer.com/search?${new URLSearchParams({ q, limit: String(limit) })}`);
+  if (!r.ok) return [];
   const data = await r.json();
-  const list = (data.data || [])
-    .filter((x) => x && x.preview && matches(x.title, x.artist && x.artist.name, title, artist))
-    .map((x) => ({ url: safeAudio(x.preview), explicit: x.explicit_lyrics === true, source: 'Deezer' }))
-    .filter((x) => x.url);
-  return best(list, wantExplicit);
+  return data.data || [];
+}
+
+async function fromDeezer(title, artist, dbg) {
+  const searches = [
+    [`artist:"${firstArtist(artist)}" track:"${cleanTitle(title)}"`, 15],
+    [`${cleanTitle(title)} ${firstArtist(artist)}`, 15],
+    [`artist:"${firstArtist(artist)}"`, 50],
+  ];
+  for (const [q, limit] of searches) {
+    const found = await deezerSearch(q, limit);
+    const list = found
+      .filter((x) => x && x.preview && matches(x.title, x.artist && x.artist.name, title, artist))
+      .map((x) => ({ url: safeAudio(x.preview), explicit: x.explicit_lyrics === true, source: 'Deezer' }))
+      .filter((x) => x.url);
+    if (dbg) dbg.push({ source: 'Deezer', search: q, results: found.length, matched: list.length, sample: found.slice(0, 5).map((x) => `${x.title} | ${x.artist && x.artist.name}`) });
+    if (list.length) return list;
+  }
+  return [];
 }
 
 export default async function handler(req, res) {
@@ -91,19 +122,31 @@ export default async function handler(req, res) {
     return res.status(200).json({ available: false });
   }
 
+  // ?debug=1 shows what each search found (public song data only), to work out why a song has no preview
+  const dbg = q.debug === '1' ? [] : null;
+
+  // Gather clips from Apple first, and ask Deezer too unless Apple already has an explicit one, then pick the best
   let failed = false;
+  let candidates = [];
   for (const lookup of [fromItunes, fromDeezer]) {
+    if (candidates.some((c) => c.explicit)) break;
     try {
-      const hit = await lookup(title, artist, wantExplicit);
-      if (hit) {
-        // A song's clip never changes, so it can be cached for a day
-        res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
-        return res.status(200).json({ available: true, ...hit });
-      }
+      candidates = candidates.concat(await lookup(title, artist, dbg));
     } catch (error) {
       failed = true;
       console.error(`Preview lookup failed (${lookup.name})`, error);
     }
+  }
+
+  const hit = best(candidates);
+  if (dbg) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ available: !!hit, picked: hit ? { source: hit.source, explicit: hit.explicit } : null, searches: dbg });
+  }
+  if (hit) {
+    // A song's clip never changes, so it can be cached for a day
+    res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
+    return res.status(200).json({ available: true, ...hit, cleanOnly: wantExplicit && !hit.explicit });
   }
 
   // Nobody has a clip for it: cache that for a while, but don't cache a failure

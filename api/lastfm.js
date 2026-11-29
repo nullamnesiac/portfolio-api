@@ -69,11 +69,13 @@ async function resolve(token, type, name, artist) {
     const q = type === 'artist' ? name : `${type}:${name} artist:${artist || ''}`;
     let items = await spotifySearch(token, q, type);
     if (!items.length && type !== 'artist') items = await spotifySearch(token, `${name} ${artist || ''}`, type);
-    const hit = items.find((it) =>
+    const matching = items.filter((it) =>
       type === 'artist'
         ? norm(it.name) === norm(name)
         : (it.artists || []).some((a) => norm(a.name) === norm(artist))
     );
+    // a track often exists as both an explicit and a clean version: prefer the explicit one, which is the original release
+    const hit = matching.find((it) => it.explicit === true) || matching[0];
     if (!hit) return {};
     return {
       url: safeUrl(hit.external_urls && hit.external_urls.spotify),
