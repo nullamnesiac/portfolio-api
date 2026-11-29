@@ -17,6 +17,7 @@ async function getLastPlayed(access_token) {
     artist: track.artists.map((a) => a.name).join(', '),
     albumImageUrl: track.album.images[0].url,
     songUrl: track.external_urls.spotify,
+    explicit: track.explicit === true, // Spotify's explicit (E) flag
     playedAt: data.items[0].played_at, // when this track finished playing (ISO time)
   };
 }
@@ -90,6 +91,7 @@ export default async function handler(req, res) {
       artist: songData.item.artists.map((_artist) => _artist.name).join(', '),
       albumImageUrl: songData.item.album.images[0].url,
       songUrl: songData.item.external_urls.spotify,
+      explicit: songData.item.explicit === true, // Spotify's explicit (E) flag
       progressMs: songData.progress_ms, // how far into the song I am (milliseconds)
       durationMs: songData.item.duration_ms, // total song length (milliseconds)
     });

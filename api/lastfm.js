@@ -78,6 +78,7 @@ async function resolve(token, type, name, artist) {
     return {
       url: safeUrl(hit.external_urls && hit.external_urls.spotify),
       image: pickImage(type === 'track' ? hit.album && hit.album.images : hit.images),
+      ...(type === 'track' && hit.explicit === true ? { explicit: true } : {}),
     };
   } catch (e) {
     return {};

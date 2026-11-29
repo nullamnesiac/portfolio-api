@@ -33,10 +33,13 @@ While a track is playing:
   "artist": "Artist One, Artist Two",
   "albumImageUrl": "https://...",
   "songUrl": "https://open.spotify.com/track/...",
+  "explicit": true,
   "progressMs": 83000,
   "durationMs": 225000
 }
 ```
+
+`explicit` is Spotify's explicit flag for the track. The portfolio shows a small "E" badge next to the title when it is `true`.
 
 `progressMs` is how far into the song I am and `durationMs` is the song's length, both in milliseconds. The portfolio uses them to draw a live progress bar: it takes the real position from each response, then counts forward locally between polls. Because of the 10 second cache, the position can be up to about 10 seconds behind.
 
@@ -49,6 +52,7 @@ When nothing is playing, the same fields are returned for the most recent track,
   "artist": "Artist One, Artist Two",
   "albumImageUrl": "https://...",
   "songUrl": "https://open.spotify.com/track/...",
+  "explicit": false,
   "playedAt": "2026-10-20T22:14:03.512Z"
 }
 ```
@@ -73,14 +77,24 @@ Returns my top artists, tracks and albums (up to five of each) for a recent peri
   "period": "7day",
   "profileUrl": "https://www.last.fm/user/...",
   "artists": [{ "name": "Artist", "plays": 41, "url": "https://open.spotify.com/artist/...", "image": "https://i.scdn.co/image/..." }],
-  "tracks": [{ "name": "Track", "artist": "Artist", "plays": 12, "url": "https://open.spotify.com/track/...", "image": "https://i.scdn.co/image/..." }],
+  "tracks": [{ "name": "Track", "artist": "Artist", "plays": 12, "url": "https://open.spotify.com/track/...", "image": "https://i.scdn.co/image/...", "explicit": true }],
   "albums": [{ "name": "Album", "artist": "Artist", "plays": 30, "url": "https://open.spotify.com/album/...", "image": "https://i.scdn.co/image/..." }]
 }
 ```
 
-Each item is looked up through Spotify's search (using a client-credentials token, so no extra permissions are needed), and a result is only accepted if its artist name matches. If Spotify has no match or can't be reached, that item simply has no `url` or `image`, and the list still works. For tracks, `image` is the album cover.
+Each item is looked up through Spotify's search (using a client-credentials token, so no extra permissions are needed), and a result is only accepted if its artist name matches. If Spotify has no match or can't be reached, that item simply has no `url` or `image`, and the list still works. For tracks, `image` is the album cover, and `explicit: true` is included only when Spotify marks the track explicit.
 
 The optional `period` query parameter accepts `7day` (default), `1month`, `3month`, `6month`, `12month` or `overall`. On any error, or if Last.fm is not configured, it returns `{ "available": false }` and the portfolio simply hides the extra tabs. Only `https://open.spotify.com/` links and `https://i.scdn.co/` images are passed through. Responses are cached for 10 minutes (`s-maxage=600`).
+
+### `GET /api/preview`
+
+Finds a 30 second preview clip for a song, so the portfolio's play buttons have something to play: `/api/preview?title=Haunted&artist=Laufey&explicit=1`.
+
+```json
+{ "available": true, "url": "https://audio-ssl.itunes.apple.com/...", "explicit": false, "source": "Apple Music" }
+```
+
+Spotify no longer gives preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and Deezer's search API second (both are free and need no key). A result is only accepted if its artist and title match, with things like "- Visualizer" or "(feat. ...)" ignored. If `explicit=1` is sent (Spotify's explicit flag), the explicit version is preferred so the clip matches the song's E badge. `explicit` in the response is the clip's own flag, which the portfolio uses to show a warning before playing. Only audio addresses on Apple's and Deezer's servers are passed through. If no clip is found it returns `{ "available": false }`. Successful lookups are cached for a day. No environment variables are needed.
 
 ## Setup
 
@@ -129,6 +143,7 @@ Import the repo into Vercel, set the environment variables, and deploy. The endp
 - Credentials are read only from environment variables, never from source code.
 - Spotify errors and missing configuration are logged server-side (in the Vercel logs). Callers only ever receive `{ "isPlaying": false }`, and unexpected errors return a generic 500 message, with no upstream error details.
 - The Last.fm API key is read only from environment variables. The `lastfm` endpoint returns only `{ "available": false }` on failure, with no upstream error details.
+- The preview endpoint needs no credentials, and it only returns audio addresses hosted by Apple (`audio-ssl.itunes.apple.com`, `*.mzstatic.com`) or Deezer (`*.dzcdn.net`).
 - CORS is currently open (`Access-Control-Allow-Origin: *`) because the data is public now-playing info. It can be restricted to a single origin if needed.
 
 ## Tech
