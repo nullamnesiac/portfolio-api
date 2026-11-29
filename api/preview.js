@@ -1,7 +1,7 @@
 // Finds a 30 second preview clip for a song, so the portfolio can offer a play button.
 // Deploy as api/preview.js next to api/now-playing.js. It needs no environment variables.
 //
-//   GET /api/preview?title=Haunted&artist=Laufey&explicit=1
+//   GET /api/preview?title=Haunted&artist=Laufey&explicit=0
 //
 // Spotify stopped giving preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and
 // Deezer's search API second (both free and key-less), and only accepts a result whose artist and title match.
@@ -9,7 +9,8 @@
 // explicit on Spotify ("explicit=1") but only a clean clip exists anywhere, it still returns that clip with
 // cleanOnly: true so the page can say so.
 //
-// Returns { available: true, url, explicit, cleanOnly, source } or { available: false }.
+// Returns { available: true, url, explicit, cleanOnly, source, alternatives } or { available: false }.
+// alternatives are other clips for the same song, so the page can try the next one if the first fails to play.
 
 const norm = (s) =>
   String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -139,14 +140,20 @@ export default async function handler(req, res) {
   }
 
   const hit = best(candidates);
+  const alternatives = candidates
+    .filter((c) => c !== hit && c.url !== (hit && hit.url))
+    .sort((a, b) => Number(b.explicit) - Number(a.explicit))
+    .slice(0, 3);
   if (dbg) {
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({ available: !!hit, picked: hit ? { source: hit.source, explicit: hit.explicit } : null, searches: dbg });
   }
   if (hit) {
-    // A song's clip never changes, so it can be cached for a day
-    res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
-    return res.status(200).json({ available: true, ...hit, cleanOnly: wantExplicit && !hit.explicit });
+    // Apple's clip addresses are stable, so they can be cached for a day. Deezer's addresses carry a token that
+    // expires, so anything that includes one is only cached briefly.
+    const hasDeezer = [hit, ...alternatives].some((c) => c.source === 'Deezer');
+    res.setHeader('Cache-Control', hasDeezer ? 's-maxage=900' : 's-maxage=86400, stale-while-revalidate=604800');
+    return res.status(200).json({ available: true, ...hit, cleanOnly: wantExplicit && !hit.explicit, alternatives });
   }
 
   // Nobody has a clip for it: cache that for a while, but don't cache a failure
