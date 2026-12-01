@@ -8,7 +8,7 @@ The API exists so the Spotify credentials stay on the server. My portfolio is a 
 
 ## Preview
 
-![Spotify now-playing widget on my portfolio](assets/widget_preview.png)
+<img src="assets/widget_preview.png" alt="Spotify now-playing widget on my portfolio" width="420">
 
 ## How it works
 
@@ -103,7 +103,7 @@ Finds a 30 second preview clip for a song, so the portfolio's play buttons have 
 
 Spotify no longer gives preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and Deezer's search API second (both are free and need no key). A result is only accepted if its artist and title match, with things like "- Visualizer" or "(feat. ...)" ignored. If `explicit=1` is sent (Spotify's explicit flag), the explicit version is preferred so the clip matches the song's E badge. `explicit` in the response is the clip's own flag, which the portfolio uses to show a warning before playing:
 
-![Preview button with the explicit warning](assets/warning_preview.gif)
+<img src="assets/warning_preview.gif" alt="Preview button with the explicit warning" width="420">
 
 Only audio addresses on Apple's and Deezer's servers are passed through. If no clip is found it returns `{ "available": false }`. Each lookup tries a few searches, from exact to broad (the broadest lists the artist's own songs and picks the title out of them). Add `&debug=1` to see what each search found, which helps work out why a particular song has no preview. `alternatives` lists other clips for the same song (up to three), so the page can try the next one if the first fails to play. Apple clips are cached for a day. Deezer's clip addresses contain a token that expires, so any response that includes one is cached for only 15 minutes. No environment variables are needed.
 
