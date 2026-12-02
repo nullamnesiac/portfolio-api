@@ -1,14 +1,14 @@
-# Spotify Now Playing API
+# Portfolio API
 
-A small serverless API, deployed on Vercel, that returns the track that is currently streaming on Spotify as JSON, or the last track played if nothing is playing. It powers the "Currently listening to" widget on my portfolio: https://nullamnesiac.github.io
+A small serverless API, deployed on Vercel, that powers the live panels on my portfolio (https://nullamnesiac.github.io): what I'm listening to on Spotify, my top artists, tracks and albums, 30 second song previews, and what I'm playing on Steam.
 
-It has two endpoints: `/api/now-playing` (live Spotify data) and `/api/lastfm` (optional weekly top artists, tracks and albums from Last.fm).
+It has four endpoints: `/api/now-playing` (live Spotify data), `/api/top` (optional top artists, tracks and albums from Spotify), `/api/preview` (30 second song clips) and `/api/steam` (optional, what I'm playing on Steam).
 
 The API exists so the Spotify credentials stay on the server. My portfolio is a static site, so anything placed in its code would be public.
 
 ## Preview
 
-<img src="assets/widget_preview.png" alt="Spotify now-playing widget on my portfolio" width="420">
+![Spotify now-playing widget on my portfolio](assets/widget_preview.png)
 
 ## How it works
 
@@ -67,25 +67,6 @@ If no track is available, or Spotify returns an error:
 { "isPlaying": false }
 ```
 
-### `GET /api/lastfm`
-
-Returns my top artists, tracks and albums (up to five of each) for a recent period. Last.fm decides the ranking and play counts, and Spotify supplies the links and pictures:
-
-```json
-{
-  "available": true,
-  "period": "7day",
-  "profileUrl": "https://www.last.fm/user/...",
-  "artists": [{ "name": "Artist", "plays": 41, "url": "https://open.spotify.com/artist/...", "image": "https://i.scdn.co/image/..." }],
-  "tracks": [{ "name": "Track", "artist": "Artist", "plays": 12, "url": "https://open.spotify.com/track/...", "image": "https://i.scdn.co/image/...", "explicit": true }],
-  "albums": [{ "name": "Album", "artist": "Artist", "plays": 30, "url": "https://open.spotify.com/album/...", "image": "https://i.scdn.co/image/..." }]
-}
-```
-
-Each item is looked up through Spotify's search (using a client-credentials token, so no extra permissions are needed), and a result is only accepted if its artist name matches. If Spotify has no match or can't be reached, that item simply has no `url` or `image`, and the list still works. For tracks, `image` is the album cover, and `explicit: true` is included only when Spotify marks the track explicit.
-
-The optional `period` query parameter accepts `7day` (default), `1month`, `3month`, `6month`, `12month` or `overall`. On any error, or if Last.fm is not configured, it returns `{ "available": false }` and the portfolio simply hides the extra tabs. Only `https://open.spotify.com/` links and `https://i.scdn.co/` images are passed through. Responses are cached for 10 minutes (`s-maxage=600`).
-
 ### `GET /api/preview`
 
 Finds a 30 second preview clip for a song, so the portfolio's play buttons have something to play: `/api/preview?title=Haunted&artist=Laufey`.
@@ -101,11 +82,43 @@ Finds a 30 second preview clip for a song, so the portfolio's play buttons have 
 }
 ```
 
-Spotify no longer gives preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and Deezer's search API second (both are free and need no key). A result is only accepted if its artist and title match, with things like "- Visualizer" or "(feat. ...)" ignored. If `explicit=1` is sent (Spotify's explicit flag), the explicit version is preferred so the clip matches the song's E badge. `explicit` in the response is the clip's own flag, which the portfolio uses to show a warning before playing:
+Spotify no longer gives preview clips to new apps, so this looks the song up in Apple's iTunes Search API first and Deezer's search API second (both are free and need no key). A result is only accepted if its artist and title match, with things like "- Visualizer" or "(feat. ...)" ignored. If `explicit=1` is sent (Spotify's explicit flag), the explicit version is preferred so the clip matches the song's E badge. `explicit` in the response is the clip's own flag, which the portfolio uses to show a warning before playing. Only audio addresses on Apple's and Deezer's servers are passed through. If no clip is found it returns `{ "available": false }`. Each lookup tries a few searches, from exact to broad (the broadest lists the artist's own songs and picks the title out of them). Add `&debug=1` to see what each search found, which helps work out why a particular song has no preview. `alternatives` lists other clips for the same song (up to three), so the page can try the next one if the first fails to play. Apple clips are cached for a day. Deezer's clip addresses contain a token that expires, so any response that includes one is cached for only 15 minutes. No environment variables are needed.
 
-<img src="assets/warning_preview.gif" alt="Preview button with the explicit warning" width="420">
+### `GET /api/top`
 
-Only audio addresses on Apple's and Deezer's servers are passed through. If no clip is found it returns `{ "available": false }`. Each lookup tries a few searches, from exact to broad (the broadest lists the artist's own songs and picks the title out of them). Add `&debug=1` to see what each search found, which helps work out why a particular song has no preview. `alternatives` lists other clips for the same song (up to three), so the page can try the next one if the first fails to play. Apple clips are cached for a day. Deezer's clip addresses contain a token that expires, so any response that includes one is cached for only 15 minutes. No environment variables are needed.
+My top artists, tracks and albums straight from Spotify. Add `?range=short` (about 4 weeks, the default), `medium` (about 6 months) or `long` (about a year):
+
+```json
+{
+  "available": true,
+  "range": "short",
+  "profileUrl": "https://open.spotify.com/user/...",
+  "artists": [{ "name": "...", "url": "https://open.spotify.com/artist/...", "image": "https://i.scdn.co/..." }],
+  "tracks":  [{ "name": "...", "artist": "...", "url": "...", "image": "...", "explicit": true }],
+  "albums":  [{ "name": "...", "artist": "...", "url": "...", "image": "..." }]
+}
+```
+
+Spotify only gives a ranking, so there are no play counts. Top albums are worked out from my top 50 tracks. It needs the `user-top-read` permission on the refresh token (see step 5 under Setup). Responses are cached for an hour.
+
+### `GET /api/steam`
+
+Returns the game I'm playing on Steam right now, or the one I played last, plus my five most played games of the last two weeks:
+
+```json
+{
+  "available": true,
+  "isPlaying": true,
+  "persona": "name",
+  "profileUrl": "https://steamcommunity.com/id/...",
+  "game": { "appId": 570, "name": "Dota 2", "image": "https://cdn.cloudflare.steamstatic.com/steam/apps/570/header.jpg", "url": "https://store.steampowered.com/app/570", "hoursTotal": 10, "lastPlayed": "2026-09-22T18:00:00.000Z" },
+  "recent": [{ "appId": 570, "name": "Dota 2", "image": "...", "url": "...", "hours2w": 15, "hoursTotal": 10, "lastPlayed": "..." }]
+}
+```
+
+`isPlaying` is `true` when Steam reports a game in progress, and `game` is then that game. Otherwise `game` is the most recently played one. A game that was added to Steam by hand has no store page, so its `appId`, `image` and `url` are `null`. On any error, or if the profile is private, it returns `{ "available": false }`. Responses are cached for 30 seconds.
+
+It needs a Steam Web API key and my Steam ID (see step 6 under Setup), and my Steam profile's **Game details** must be set to **Public**, otherwise Steam hides the current game and the game list.
 
 ## Setup
 
@@ -136,27 +149,53 @@ On Vercel, add these under **Project Settings → Environment Variables**, then 
 
 Import the repo into Vercel, set the environment variables, and deploy. The endpoint will be available at `https://<your-project>.vercel.app/api/now-playing`.
 
-### 5. Optional: Last.fm top lists
+### 5. Optional: Top lists from Spotify
 
-1. Create a Last.fm account and connect Spotify so your plays are scrobbled (Last.fm → Settings → Applications). Only plays after connecting are counted.
-2. Create an API key at https://www.last.fm/api/account/create. Only the API key is needed, not the shared secret.
-3. Add these environment variables in Vercel:
+The refresh token from step 2 was made without the permission to read my top lists, so Spotify answers 403 and `/api/top` returns `{ "available": false }`. Make a new refresh token with the extra permission:
+
+1. Open this address in a browser, with my client ID and the same redirect URI that is saved in the Spotify dashboard (URL-encoded):
+
+```
+https://accounts.spotify.com/authorize?response_type=code&client_id=YOUR_CLIENT_ID&scope=user-read-currently-playing%20user-read-playback-state%20user-read-recently-played%20user-top-read&redirect_uri=YOUR_REDIRECT_URI
+```
+
+2. Click Agree. The browser lands on the redirect URI with `?code=...` on the end. Copy everything after `code=`. It works once and expires within minutes.
+3. Swap the code for tokens in a terminal (replace the three values, and keep the quotes):
+
+```
+curl -s -X POST https://accounts.spotify.com/api/token \
+  -u "YOUR_CLIENT_ID:YOUR_CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  -d code="THE_CODE" \
+  -d redirect_uri="YOUR_REDIRECT_URI"
+```
+
+4. Copy the `refresh_token` value from the answer into Vercel's `SPOTIFY_REFRESH_TOKEN`, replace the old one, and redeploy. The scopes listed above include the old ones, so now playing keeps working.
+5. Deploy `api/top.js`, then open `/api/top`. It should show my lists.
+
+### 6. Optional: Steam
+
+1. Get a free API key at https://steamcommunity.com/dev/apikey.
+2. Find my 64-bit Steam ID (a 17 digit number starting with `7656`), for example from my profile page with a site like steamid.io.
+3. In Steam, go to Settings > Privacy and set **Game details** to **Public**.
+4. Add these environment variables in Vercel:
 
 | Variable | Description |
 | --- | --- |
-| `LASTFM_API_KEY` | API key from step 2 |
-| `LASTFM_USERNAME` | Last.fm username, as it appears in `last.fm/user/<username>` |
+| `STEAM_API_KEY` | API key from step 1 |
+| `STEAM_ID` | 64-bit Steam ID from step 2 |
+| `STEAM_HIDE_APPIDS` | Optional. Comma-separated game IDs to leave out, such as `730,570` |
 
-4. Keep the function at `api/lastfm.js` and redeploy. It reuses `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` from step 3 to find Spotify links and pictures, so nothing else needs to be set. The endpoint will be available at `https://<your-project>.vercel.app/api/lastfm`.
+5. Keep the function at `api/steam.js` and redeploy.
 
 ## Security notes
 
 - Credentials are read only from environment variables, never from source code.
 - Spotify errors and missing configuration are logged server-side (in the Vercel logs). Callers only ever receive `{ "isPlaying": false }`, and unexpected errors return a generic 500 message, with no upstream error details.
-- The Last.fm API key is read only from environment variables. The `lastfm` endpoint returns only `{ "available": false }` on failure, with no upstream error details.
 - The preview endpoint needs no credentials, and it only returns audio addresses hosted by Apple (`audio-ssl.itunes.apple.com`, `*.mzstatic.com`) or Deezer (`*.dzcdn.net`).
+- The Steam API key is read only from environment variables. The `steam` endpoint returns only `{ "available": false }` on failure, with no upstream error details, and games listed in `STEAM_HIDE_APPIDS` are never returned.
 - CORS is currently open (`Access-Control-Allow-Origin: *`) because the data is public now-playing info. It can be restricted to a single origin if needed.
 
 ## Tech
 
-JavaScript (Node.js), Spotify Web API, Last.fm API, Vercel serverless functions.
+JavaScript (Node.js), Spotify Web API, Steam Web API, Vercel serverless functions.
