@@ -8,7 +8,29 @@ The API exists so the Spotify credentials stay on the server. My portfolio is a 
 
 ## Preview
 
-![Spotify now-playing widget on my portfolio](assets/widget_preview.png)
+On my portfolio the Spotify and Steam widgets start as two small tiles. Clicking a tile grows it in place into its panel.
+
+<img src="assets/widgets_collapsed.png" alt="The Spotify and Steam tiles, collapsed, side by side" width="260">
+
+### Spotify
+
+Shows what I'm playing, or the last song I played, with a live progress bar, a waveform, an explicit badge and a button that plays a 30 second preview (with a warning first if the song is explicit).
+
+<img src="assets/spotify_widget_expanded.png" alt="The Spotify panel, expanded, showing a song that is playing" width="420">
+
+<img src="assets/spotify_widget_preview.gif" alt="Opening the Spotify panel playing it's 30 second preview" width="420">
+
+[Watch it with sound (mp4)](assets/spotify_widget_preview.mp4)
+
+### Steam
+
+Shows the game I'm playing or played last, and my most played games from the past two weeks.
+
+<img src="assets/steam_widget_expanded.png" alt="The Steam panel, expanded, showing the last game played and recent games" width="360">
+
+<img src="assets/steam_widget_preview.gif" alt="Opening the Steam panel" width="360">
+
+[Watch the Steam preview (mp4)](assets/steam_widget_preview.mp4)
 
 ## How it works
 
@@ -59,7 +81,7 @@ When nothing is playing, the same fields are returned for the most recent track,
 
 `playedAt` is an ISO 8601 timestamp (UTC) from Spotify's `recently-played` endpoint, and marks when the track finished playing. The portfolio uses it to show how long ago I listened, in the style of phone notifications: "just now", "5 min ago", "3 hr ago" (minutes are dropped after the first hour), "yesterday", "4 days ago", and then a plain date after a week.
 
-`playedAt` is only included for last-played tracks. If a track is paused, Spotify still reports it as the current item, so it comes back with `isPlaying: false` and no `playedAt`, and the widget shows just "Last played".
+`playedAt` is only included for last-played tracks. If a track is paused, Spotify still reports it as the current item, so it comes back with `isPlaying: false` and no `playedAt`. Spotify doesn't say when it was paused, so the widget notes the moment it last saw the track playing and counts from there ("Last played just now", then "5 min ago"). If the page is opened while a track is already paused, there is nothing to count from and it shows "Paused".
 
 If no track is available, or Spotify returns an error:
 
