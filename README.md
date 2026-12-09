@@ -1,8 +1,8 @@
-# Portfolio API
+# Presence API
 
-A small serverless API, deployed on Vercel, that powers the live panels on my portfolio (https://nullamnesiac.github.io): what I'm listening to on Spotify, my top artists, tracks and albums, 30 second song previews, and what I'm playing on Steam.
+A small serverless API, deployed on Vercel, that powers the live panels on my portfolio (https://nullamnesiac.github.io): what I'm listening to on Spotify, my top artists, tracks and albums, 30-second song previews, and what I'm playing on Steam.
 
-It has four endpoints: `/api/now-playing` (live Spotify data), `/api/top` (optional top artists, tracks and albums from Spotify), `/api/preview` (30 second song clips) and `/api/steam` (optional, what I'm playing on Steam).
+It has four endpoints: `/api/now-playing` (live Spotify data), `/api/top` (optional top artists, tracks and albums from Spotify), `/api/preview` (30-second song clips) and `/api/steam` (optional, what I'm playing on Steam).
 
 The API exists so the Spotify credentials stay on the server. My portfolio is a static site, so anything placed in its code would be public.
 
@@ -14,11 +14,13 @@ On my portfolio the Spotify and Steam widgets start as two small tiles. Clicking
 
 ### Spotify
 
-Shows what I'm playing, or the last song I played, with a live progress bar, a waveform, an explicit badge and a button that plays a 30 second preview (with a warning first if the song is explicit).
+Shows what I'm playing, or the last song I played, with a live progress bar, a waveform, an explicit badge and a button that plays a 30-second preview (with a warning first if the song is explicit).
+
+The top artists, tracks and albums lists show ten rows in two columns on a desktop. On a phone they show the first five, with a "Show all 10" button to reveal the rest.
 
 <img src="assets/spotify_widget_expanded.png" alt="The Spotify panel, expanded, showing a song that is playing" width="420">
 
-<img src="assets/spotify_widget_preview.gif" alt="Opening the Spotify panel playing it's 30 second preview" width="420">
+<img src="assets/spotify_widget_preview.gif" alt="Opening the Spotify panel and playing a 30-second preview" width="420">
 
 [Watch it with sound (mp4)](assets/spotify_widget_preview.mp4)
 
@@ -91,7 +93,7 @@ If no track is available, or Spotify returns an error:
 
 ### `GET /api/preview`
 
-Finds a 30 second preview clip for a song, so the portfolio's play buttons have something to play: `/api/preview?title=Haunted&artist=Laufey`.
+Finds a 30-second preview clip for a song, so the portfolio's play buttons have something to play: `/api/preview?title=Haunted&artist=Laufey`.
 
 ```json
 {
@@ -121,7 +123,7 @@ My top artists, tracks and albums straight from Spotify. Add `?range=short` (abo
 }
 ```
 
-Spotify only gives a ranking, so there are no play counts. Top albums are worked out from my top 50 tracks. It needs the `user-top-read` permission on the refresh token (see step 5 under Setup). Responses are cached for an hour.
+Spotify only gives a ranking, so there are no play counts. Top albums are worked out from my top 50 tracks. It needs the `user-top-read` permission on the refresh token (see steps 2 and 5 under Setup). Responses are cached for an hour.
 
 ### `GET /api/steam`
 
@@ -138,7 +140,7 @@ Returns the game I'm playing on Steam right now, or the one I played last, plus 
 }
 ```
 
-`isPlaying` is `true` when Steam reports a game in progress, and `game` is then that game. Otherwise `game` is the most recently played one. A game that was added to Steam by hand has no store page, so its `appId`, `image` and `url` are `null`. On any error, or if the profile is private, it returns `{ "available": false }`. Responses are cached for 30 seconds.
+`isPlaying` is `true` when Steam reports a game in progress, and `game` is then that game. Otherwise `game` is the most recently played one. A game that was added to Steam by hand has no store page, so its `appId`, `image` and `url` are `null`. On any error, or if the profile is private, it returns `{ "available": false }`. Responses are cached for 30-seconds.
 
 It needs a Steam Web API key and my Steam ID (see step 6 under Setup), and my Steam profile's **Game details** must be set to **Public**, otherwise Steam hides the current game and the game list.
 
@@ -153,7 +155,9 @@ Create an app in the [Spotify Developer Dashboard](https://developer.spotify.com
 Authorize your own Spotify account once using the [Authorization Code flow](https://developer.spotify.com/documentation/web-api/tutorials/code-flow) with these scopes:
 
 - `user-read-currently-playing` for the live track
+- `user-read-playback-state` for the current playback state
 - `user-read-recently-played` for the last-played fallback and its `playedAt` time
+- `user-top-read` for the top artists, tracks and albums (`/api/top`)
 
 Exchange the returned code for tokens and save the **refresh token**.
 
@@ -173,7 +177,7 @@ Import the repo into Vercel, set the environment variables, and deploy. The endp
 
 ### 5. Optional: Top lists from Spotify
 
-The refresh token from step 2 was made without the permission to read my top lists, so Spotify answers 403 and `/api/top` returns `{ "available": false }`. Make a new refresh token with the extra permission:
+If the refresh token from step 2 was made without `user-top-read` (for example, before top lists existed), Spotify answers 403 and `/api/top` returns `{ "available": false }`. If you already used all four scopes in step 2, skip this step. Otherwise make a new refresh token with the extra permission:
 
 1. Open this address in a browser, with my client ID and the same redirect URI that is saved in the Spotify dashboard (URL-encoded):
 
